@@ -496,6 +496,55 @@ jobs:
               --depth 1 --recurse-submodules --shallow-submodules
           fi
 
+      # --- Fetch imgui / SDL / SDL_net at pinned commits (runs even on a cache hit)
+      # If the cached copy is not at the pinned commit (or no pin is set and it is
+      # missing) it is wiped and re-fetched, so a stale restore-keys cache can never
+      # leave the build on different library versions than the local build.
+      - name: Fetch pinned dependencies (imgui, SDL, SDL_net)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "external")) { New-Item -ItemType Directory -Path "external" | Out-Null }
+
+          function Sync-Dep {
+              param([string]$Dir, [string]$Url, [string]$Rev, [string]$Branch)
+              $path = "external/$Dir"
+
+              if ([string]::IsNullOrWhiteSpace($Rev)) {
+                  if (-not (Test-Path $path)) {
+                      if ($Branch) { git clone $Url --branch $Branch --depth 1 $path }
+                      else         { git clone $Url --depth 1 $path }
+                      if ($LASTEXITCODE -ne 0) { throw "clone failed: $Dir" }
+                  }
+                  Write-Host "=== $Dir : no pin set, using what is present ==="
+                  return
+              }
+
+              $current = ''
+              if (Test-Path "$path/.git") { $current = (git -C $path rev-parse HEAD).Trim() }
+              if ($current -and $current.StartsWith($Rev)) {
+                  Write-Host "=== $Dir already at $Rev ==="
+                  return
+              }
+
+              Write-Host "=== $Dir : fetching $Rev (cached copy was '$current') ==="
+              if (Test-Path $path) { Remove-Item -Recurse -Force $path }
+              if ($Branch) { git clone --filter=blob:none --branch $Branch $Url $path }
+              else         { git clone --filter=blob:none $Url $path }
+              if ($LASTEXITCODE -ne 0) { throw "clone failed: $Dir" }
+              git -C $path checkout $Rev
+              if ($LASTEXITCODE -ne 0) { throw "checkout $Rev failed for $Dir" }
+          }
+
+          Sync-Dep -Dir "imgui"   -Url "https://github.com/ocornut/imgui.git"        -Rev $env:IMGUI_COMMIT   -Branch "docking"
+          Sync-Dep -Dir "SDL"     -Url "https://github.com/libsdl-org/SDL.git"       -Rev $env:SDL_COMMIT     -Branch ""
+          Sync-Dep -Dir "SDL_net" -Url "https://github.com/libsdl-org/SDL_net.git"   -Rev $env:SDL_NET_COMMIT -Branch ""
+
+          Write-Host "=== Resolved versions ==="
+          foreach ($d in @("imgui", "SDL", "SDL_net")) {
+              Write-Host ("{0,-8}: {1}" -f $d, (git -C "external/$d" rev-parse HEAD))
+          }
+
       # --- Build Boost
       - name: Build Boost
         if: runner.os == 'Linux'
@@ -738,6 +787,55 @@ jobs:
       # --- Install ninja
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # --- Fetch imgui / SDL / SDL_net at pinned commits (runs even on a cache hit)
+      # If the cached copy is not at the pinned commit (or no pin is set and it is
+      # missing) it is wiped and re-fetched, so a stale restore-keys cache can never
+      # leave the build on different library versions than the local build.
+      - name: Fetch pinned dependencies (imgui, SDL, SDL_net)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "external")) { New-Item -ItemType Directory -Path "external" | Out-Null }
+
+          function Sync-Dep {
+              param([string]$Dir, [string]$Url, [string]$Rev, [string]$Branch)
+              $path = "external/$Dir"
+
+              if ([string]::IsNullOrWhiteSpace($Rev)) {
+                  if (-not (Test-Path $path)) {
+                      if ($Branch) { git clone $Url --branch $Branch --depth 1 $path }
+                      else         { git clone $Url --depth 1 $path }
+                      if ($LASTEXITCODE -ne 0) { throw "clone failed: $Dir" }
+                  }
+                  Write-Host "=== $Dir : no pin set, using what is present ==="
+                  return
+              }
+
+              $current = ''
+              if (Test-Path "$path/.git") { $current = (git -C $path rev-parse HEAD).Trim() }
+              if ($current -and $current.StartsWith($Rev)) {
+                  Write-Host "=== $Dir already at $Rev ==="
+                  return
+              }
+
+              Write-Host "=== $Dir : fetching $Rev (cached copy was '$current') ==="
+              if (Test-Path $path) { Remove-Item -Recurse -Force $path }
+              if ($Branch) { git clone --filter=blob:none --branch $Branch $Url $path }
+              else         { git clone --filter=blob:none $Url $path }
+              if ($LASTEXITCODE -ne 0) { throw "clone failed: $Dir" }
+              git -C $path checkout $Rev
+              if ($LASTEXITCODE -ne 0) { throw "checkout $Rev failed for $Dir" }
+          }
+
+          Sync-Dep -Dir "imgui"   -Url "https://github.com/ocornut/imgui.git"        -Rev $env:IMGUI_COMMIT   -Branch "docking"
+          Sync-Dep -Dir "SDL"     -Url "https://github.com/libsdl-org/SDL.git"       -Rev $env:SDL_COMMIT     -Branch ""
+          Sync-Dep -Dir "SDL_net" -Url "https://github.com/libsdl-org/SDL_net.git"   -Rev $env:SDL_NET_COMMIT -Branch ""
+
+          Write-Host "=== Resolved versions ==="
+          foreach ($d in @("imgui", "SDL", "SDL_net")) {
+              Write-Host ("{0,-8}: {1}" -f $d, (git -C "external/$d" rev-parse HEAD))
+          }
 
       # --- Build Boost (Emscripten)
       - name: Build Boost
