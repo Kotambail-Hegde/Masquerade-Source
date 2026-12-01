@@ -1,0 +1,3 @@
+[submodule "assets/c8/db/chip-8-database"]
+	path = assets/c8/db/chip-8-database
+	url = git@github.com:chip-8/chip-8-database.git
