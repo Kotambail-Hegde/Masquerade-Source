@@ -239,22 +239,15 @@ int32_t chip8_t::getIdFromSHA1()
 		}
 	}
 
-	try
+	if (auto idOpt = sha1db.get_optional<uint32_t>(rom_sha1))
 	{
-		uint32_t id = sha1db.get<uint32_t>(rom_sha1);
+		uint32_t id = idOpt.value();
 		DEBUG("Found SHA1 match: %s => ID %u", rom_sha1.c_str(), id);
 		RETURN static_cast<int32_t>(id);
 	}
-	catch (const boost::property_tree::ptree_bad_path&)
-	{
-		DEBUG("SHA1 not found in database: %s", rom_sha1.c_str());
-		RETURN INVALID;
-	}
-	catch (const boost::property_tree::ptree_bad_data& ex)
-	{
-		DEBUG("Invalid value for SHA1 entry: %s", ex.what());
-		RETURN INVALID;
-	}
+
+	DEBUG("SHA1 not found in database: %s", rom_sha1.c_str());
+	RETURN INVALID;
 
 #else // __RPI_PICO__
 	RETURN INVALID;

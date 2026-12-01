@@ -7210,9 +7210,9 @@ void postPrimaryBootLoader()
 	_IMGUI_LOCATION = writableDir + "IMGUI.ini";
 	_FONT_LOCATION = "";
 #elif defined(__EMSCRIPTEN__)
-	_CONFIG_LOCATION = "assets/CONFIG.ini";
+	_CONFIG_LOCATION = "/persistent/assets/CONFIG.ini";
 	_FONT_LOCATION = "assets/ui/fonts/";
-	_IMGUI_LOCATION = "assets/ui/config/IMGUI.ini";
+	_IMGUI_LOCATION = "/persistent/assets/ui/config/IMGUI.ini";
 #else
 	_EXE_LOCATION = getexepath().parent_path().string();
 	_CONFIG_LOCATION = (std::filesystem::path(_EXE_LOCATION) / "assets" / "CONFIG.ini").string();
@@ -7290,13 +7290,39 @@ void postPrimaryBootLoader()
 #else
 	try
 	{
+#ifdef __EMSCRIPTEN__
+		boost::property_tree::ini_parser::read_ini("assets/CONFIG.ini", config);
+#else
 		boost::property_tree::ini_parser::read_ini(_CONFIG_LOCATION, config);
+#endif
 	}
 	catch (std::exception& ex)
 	{
 		std::cout << ex.what() << std::endl;
 		FATAL("Unable to read the CONFIG.ini");
 	}
+
+#ifdef __EMSCRIPTEN__
+	{
+		std::string savedText;
+		if (masquerade_io::readTextFile(_CONFIG_LOCATION, savedText))
+		{
+			try
+			{
+				MasqConfig_t saved;
+				std::istringstream savedStream(savedText);
+				boost::property_tree::ini_parser::read_ini(savedStream, saved);
+				for (const auto& section : saved)
+					for (const auto& item : section.second)
+						config.put(section.first + "." + item.first, item.second.data());
+			}
+			catch (const std::exception& ex)
+			{
+				WARN("Ignoring the saved CONFIG.ini: %s", ex.what());
+			}
+		}
+	}
+#endif
 #endif
 
 	// Normalize CONFIG.ini paths
@@ -7316,12 +7342,22 @@ void postPrimaryBootLoader()
 	struct stat imguiStat;
 	if (stat(_IMGUI_LOCATION.c_str(), &imguiStat) != ZERO)
 	{
+#ifdef __EMSCRIPTEN__
+		std::filesystem::copy_file(
+			"assets/ui/config/IMGUI.ini",
+			_IMGUI_LOCATION,
+			std::filesystem::copy_options::skip_existing
+		);
+#else
 		std::ofstream out(_IMGUI_LOCATION);
 		if (!out) throw std::runtime_error("Failed to open file: " + _IMGUI_LOCATION);
+
 		INFO("Not able to find IMGUI.ini");
 		INFO("Creating a masquerade default for now!");
+
 		out << imguiDefaultIni;
 		out.close();
+#endif
 	}
 
 	INFO("Searching for %s", _IMGUI_LOCATION.c_str());
@@ -7330,7 +7366,7 @@ void postPrimaryBootLoader()
 #ifdef __ANDROID__
 	recentlyOpenedListPath = (std::filesystem::path(writableDir) / "internal").string();
 #elif defined(__EMSCRIPTEN__)
-	recentlyOpenedListPath = "assets/internal";
+	recentlyOpenedListPath = "/persistent/assets/internal";
 #else
 	std::string workingDir = config.get<std::string>("internal._working_directory", "");
 	if (workingDir.empty())
@@ -7343,20 +7379,16 @@ void postPrimaryBootLoader()
 
 	ifNoDirectoryThenCreate(recentlyOpenedListPath);
 
-#ifndef __EMSCRIPTEN__
 	recentlyOpenedListPath = (std::filesystem::path(recentlyOpenedListPath) / "recentlyOpenedListPath.dir").string();
 	recentlyOpenedList = readDequeFromFile(recentlyOpenedListPath);
 
 #ifdef __ANDROID__
 	_CHEAT_SAVE_LOCATION = (std::filesystem::path(writableDir) / "cheats.txt").string();
+#elif defined(__EMSCRIPTEN__)
+	_CHEAT_SAVE_LOCATION = "/persistent/assets/internal/cheats.txt";
 #else
 	_CHEAT_SAVE_LOCATION = (std::filesystem::path(workingDir) / "cheats.txt").string();
 	normalizePath(_CHEAT_SAVE_LOCATION);
-#endif
-
-#else
-	recentlyOpenedListPath += "/recentlyOpenedListPath.dir";
-	_CHEAT_SAVE_LOCATION = "assets/internal/cheats.txt";
 #endif
 
 	// --- Boot / reboot loop ----------------------------------
