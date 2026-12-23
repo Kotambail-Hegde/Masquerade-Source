@@ -45,8 +45,8 @@ public:
 
 public:
 
-	static const uint32_t screen_height = 64;
-	static const uint32_t screen_width = 128;
+	static const uint32_t screen_height = 192;
+	static const uint32_t screen_width = 256;
 	static const uint32_t pixel_height = 4;
 	static const uint32_t pixel_width = 4;
 	static const uint32_t memory_size = 4096;
@@ -123,10 +123,20 @@ private:
 	enum class VARIANT
 	{
 		CHIP8,
+		CHIP8_TPD,
+		CHIP8_FPD,
+		CHIP8E,
+		CHIP8X,
+		CHIP8X_TPD,
+		CHIP8X_FPD,
+		CHIP10,
+		CHIP48,
+		MODERN_CHIP8,
+		SCHIP_1P0_BETA,
+		SCHIP_1P0,
 		SCHIP_LEGACY,
 		SCHIP_MODERN,
 		XO_CHIP,
-		MODERN_CHIP8,
 		TOTAL,
 		UNKNOWN
 	};
@@ -151,6 +161,36 @@ private:
 		0xF0, 0x80, 0xF0, 0x80, 0x80  // F
 	};
 
+	uint8_t chip8_vip_fontset[80] =
+	{
+		0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
+		0x60, 0x20, 0x20, 0x20, 0x70, // 1
+		0xF0, 0x10, 0xF0, 0x80, 0xF0, // 2
+		0xF0, 0x10, 0xF0, 0x10, 0xF0, // 3
+		0xA0, 0xA0, 0xF0, 0x20, 0x20, // 4
+		0xF0, 0x80, 0xF0, 0x10, 0xF0, // 5
+		0xF0, 0x80, 0xF0, 0x90, 0xF0, // 6
+		0xF0, 0x10, 0x10, 0x10, 0x10, // 7
+		0xF0, 0x90, 0xF0, 0x90, 0xF0, // 8
+		0xF0, 0x90, 0xF0, 0x10, 0xF0, // 9
+		0xF0, 0x90, 0xF0, 0x90, 0x90, // A
+		0xF0, 0x50, 0x70, 0x50, 0xF0, // B
+		0xF0, 0x80, 0x80, 0x80, 0xF0, // C
+		0xF0, 0x50, 0x50, 0x50, 0xF0, // D
+		0xF0, 0x80, 0xF0, 0x80, 0xF0, // E
+		0xF0, 0x80, 0xF0, 0x80, 0x80  // F
+	};
+
+	// Chip8X color state: one foreground color index per (row, 8 pixel wide column) zone and the selected background
+	uint8_t chip8x_zone_color[32][8] = {};
+	uint8_t chip8x_background = 0;
+
+	// Chip8X palettes: 8 foreground colors and 4 background colors
+	Pixel chip8x_fg_palette[8] = { Pixel(24, 24, 24), Pixel(255, 0, 0), Pixel(0, 0, 255), Pixel(255, 0, 255), Pixel(0, 255, 0), Pixel(255, 255, 0), Pixel(0, 255, 255), Pixel(255, 255, 255) };
+	Pixel chip8x_bg_palette[4] = { Pixel(0, 0, 128), Pixel(0, 0, 0), Pixel(0, 128, 0), Pixel(128, 0, 0) };
+
+	bool executeChip8x();
+
 	uint8_t schip_fontset[100] =
 	{
 		0x3C, 0x7E, 0xE7, 0xC3, 0xC3, 0xC3, 0xC3, 0xE7, 0x7E, 0x3C, // big 0
@@ -165,23 +205,53 @@ private:
 		0x3C, 0x7E, 0xC3, 0xC3, 0x7F, 0x3F, 0x03, 0x03, 0x3E, 0x7C  // big 9
 	};
 
-	uint32_t INST_PER_FRAME[TO_UINT(VARIANT::TOTAL)] =
+	struct VARIANT_CONFIG
 	{
-		15,
-		30,
-		30,
-		100000,
-		12
+		VARIANT variant;
+		uint32_t instPerFrame;
+		uint8_t frameRate;
 	};
 
-	uint8_t FRAME_RATE[TO_UINT(VARIANT::TOTAL)] =
+	static constexpr VARIANT_CONFIG VARIANT_CONFIGS[] =
 	{
-		60,
-		64,
-		60,
-		60,
-		60
+		{ VARIANT::XO_CHIP,			100000, 60 },
+		{ VARIANT::SCHIP_MODERN,	30,     60 },
+		{ VARIANT::SCHIP_LEGACY,	30,     64 },
+		{ VARIANT::SCHIP_1P0_BETA,	30,		64 },
+		{ VARIANT::SCHIP_1P0,		30,     64 },
+		{ VARIANT::MODERN_CHIP8,	12,     60 },
+		{ VARIANT::CHIP48,			30,     64 },
+		{ VARIANT::CHIP10,          15,     60 },
+		{ VARIANT::CHIP8X_TPD,		15,     60 },
+		{ VARIANT::CHIP8X_FPD,		15,     60 },
+		{ VARIANT::CHIP8X,			15,     60 },
+		{ VARIANT::CHIP8E,          15,     60 },
+		{ VARIANT::CHIP8_TPD,		15,     60 },
+		{ VARIANT::CHIP8_FPD,		15,     60 },
+		{ VARIANT::CHIP8,			15,     60 }
 	};
+
+	static_assert(isEnumTableValid(VARIANT_CONFIGS, TO_UINT(VARIANT::TOTAL)), "VARIANT_CONFIGS needs exactly one row for every VARIANT");
+
+	std::array<uint32_t, TO_UINT(VARIANT::TOTAL)> INST_PER_FRAME = []
+		{
+			std::array<uint32_t, TO_UINT(VARIANT::TOTAL)> table{};
+			for (const auto& row : VARIANT_CONFIGS)
+			{
+				table[TO_UINT(row.variant)] = row.instPerFrame;
+			}
+			RETURN table;
+		}();
+
+	std::array<uint8_t, TO_UINT(VARIANT::TOTAL)> FRAME_RATE = []
+		{
+			std::array<uint8_t, TO_UINT(VARIANT::TOTAL)> table{};
+			for (const auto& row : VARIANT_CONFIGS)
+			{
+				table[TO_UINT(row.variant)] = row.frameRate;
+			}
+			RETURN table;
+		}();
 
 	enum class CHIP8_KEYS
 	{
@@ -291,12 +361,23 @@ private:
 	typedef struct
 	{
 		FLAG _quirk_chip8;
-		FLAG _quirk_schip_modern;
-		FLAG _quirk_schip_legacy;
-		FLAG _quirk_xo_chip;
+		FLAG _quirk_chip8_tpd;
+		FLAG _quirk_chip8_fpd;
+		FLAG _quirk_chip8e;
+		FLAG _quirk_chip8x;
+		FLAG _quirk_chip8x_tpd;
+		FLAG _quirk_chip8x_fpd;
+		FLAG _quirk_chip10;
+		FLAG _quirk_chip48;
 		FLAG _quirk_modern_chip8;
+		FLAG _quirk_schip_1p0;
+		FLAG _quirk_schip_1p0_beta;
+		FLAG _quirk_schip_legacy;
+		FLAG _quirk_schip_modern;
+		FLAG _quirk_xo_chip;
 		FLAG _QUIRK_VF_RESET;
 		FLAG _QUIRK_MEMORY;
+		FLAG _QUIRK_MEMORY1;
 		FLAG _QUIRK_DISPLAY_WAIT;	// if enabled, at max we should allow only 60 sprites per second
 		FLAG _QUIRK_CLIP;
 		FLAG _QUIRK_SHIFT;

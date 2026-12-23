@@ -1793,6 +1793,28 @@ inline void logger(const char* fmt, ...)
 // UTILITY FUNCTIONS
 // =========================================================
 
+template <typename ROW, size_t N>
+MASQ_INLINE constexpr FLAG isEnumTableValid(const ROW(&rows)[N], size_t total)
+{
+    if (N != total)
+    {
+        RETURN NO;
+    }
+
+    FLAG seen[N] = {};
+    for (size_t ii = ZERO; ii < N; ii++)
+    {
+        const size_t idx = TO_UINT(rows[ii].variant);
+        if ((idx >= total) || seen[idx])
+        {
+            RETURN NO;
+        }
+        seen[idx] = YES;
+    }
+
+    RETURN YES;
+}
+
 template<typename T>
 MASQ_INLINE void saveStruct(BYTE* dst, const T& src)
 {
@@ -2092,6 +2114,18 @@ MASQ_INLINE int memcpy_portable(void* dest, size_t destSize, const void* src, si
     if (!dest || !src)      RETURN 1;
     if (count > destSize)   RETURN 1;
     std::memcpy(dest, src, count);
+    RETURN 0;
+#endif
+}
+
+MASQ_INLINE int memmove_portable(void* dest, size_t destSize, const void* src, size_t count)
+{
+#if defined(_MSC_VER)
+    RETURN memmove_s(dest, destSize, src, count);
+#else
+    if (!dest || !src)      RETURN 1;
+    if (count > destSize)   RETURN 1;
+    std::memmove(dest, src, count);
     RETURN 0;
 #endif
 }

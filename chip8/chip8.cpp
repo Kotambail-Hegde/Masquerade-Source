@@ -135,6 +135,95 @@ bool chip8_t::getRomLoadedStatus()
 	RETURN pAbsolute_chip8_instance->absolute_chip8_state.aboutRom.isRomLoaded;
 }
 
+bool chip8_t::executeChip8x()
+{
+	if (pChip8_quirks->_quirk_chip8x == NO && pChip8_quirks->_quirk_chip8x_tpd == NO && pChip8_quirks->_quirk_chip8x_fpd == NO)
+	{
+		RETURN false;
+	}
+
+	const uint16_t opcode = pChip8_instance->chip8_state.cpuInstance.opcode;
+	const uint8_t x = ((opcode & 0x0F00) >> 8);
+	const uint8_t y = ((opcode & 0x00F0) >> 4);
+	const uint8_t n = (opcode & 0x000F);
+
+	if (opcode == 0x02A0)
+	{
+		// Select the next background color
+		chip8x_background = (chip8x_background + 1) & 3;
+		RETURN true;
+	}
+
+	if ((opcode & 0xF00F) == 0x5001)
+	{
+		// Nibble wise add, each nibble is limited to 3 bits
+		pChip8_registers->V[x] = ((pChip8_registers->V[x] & 0x77) + (pChip8_registers->V[y] & 0x77)) & 0x77;
+		RETURN true;
+	}
+
+	if ((opcode & 0xF000) == 0xB000)
+	{
+		const uint8_t rx = pChip8_registers->V[x];
+		const uint8_t ry = pChip8_registers->V[(x + 1) & 0x0F];
+		const uint8_t col = pChip8_registers->V[y] & 7;
+
+		if (n == 0)
+		{
+			// BXY0: color a block of zones, each zone is 8 pixels wide and 4 rows high
+			const uint8_t xPos = rx & 0x0F;
+			const uint8_t width = rx >> 4;
+			const uint8_t yPos = ry & 0x0F;
+			const uint8_t height = ry >> 4;
+
+			for (uint8_t yy = 0; yy <= height; yy++)
+			{
+				const uint32_t row = ((yPos + yy) & 7) * 4;
+				for (uint8_t xx = 0; xx <= width; xx++)
+				{
+					for (uint8_t rr = 0; rr < 4; rr++)
+					{
+						chip8x_zone_color[(row + rr) & 31][(xPos + xx) & 7] = col;
+					}
+				}
+			}
+		}
+		else
+		{
+			// BXYN: color N single rows of one zone column
+			const uint8_t xPos = (rx >> 3) & 7;
+			const uint8_t yPos = ry & 0x1F;
+
+			for (uint8_t yy = 0; yy < n; yy++)
+			{
+				chip8x_zone_color[(yPos + yy) & 31][xPos] = col;
+			}
+		}
+
+		RETURN true;
+	}
+
+	if ((opcode & 0xF0FF) == 0xE0F2)
+	{
+		// Second keypad is not emulated, no key is ever pressed there
+		RETURN true;
+	}
+
+	if ((opcode & 0xF0FF) == 0xE0F5)
+	{
+		// Second keypad is not emulated, no key is ever pressed there
+		pChip8_registers->pc += TWO;
+		RETURN true;
+	}
+
+	if ((opcode & 0xF0FF) == 0xF0F8 || (opcode & 0xF0FF) == 0xF0FB)
+	{
+		// FXF8 (tone frequency) and FXFB (input port) are not emulated
+		RETURN true;
+	}
+
+	RETURN false;
+}
+
 bool chip8_t::loadRom(std::array<std::string, MAX_NUMBER_ROMS_PER_PLATFORM> rom)
 {
 	// Get filename
@@ -238,6 +327,8 @@ bool chip8_t::loadRom(std::array<std::string, MAX_NUMBER_ROMS_PER_PLATFORM> rom)
 
 						if (auto platforms_opt = rom.get_child_optional("platforms"))
 						{
+							std::vector<std::pair<std::string, VARIANT>> supportedPlatforms;
+
 							for (auto& p : *platforms_opt)
 							{
 								std::string plat = p.second.get_value<std::string>();
@@ -245,32 +336,72 @@ bool chip8_t::loadRom(std::array<std::string, MAX_NUMBER_ROMS_PER_PLATFORM> rom)
 
 								if (plat == "xochip")
 								{
-									setupVariant(VARIANT::XO_CHIP);
-									BREAK;
+									supportedPlatforms.push_back({ plat, VARIANT::XO_CHIP });
 								}
 								else if (plat == "superchip")
 								{
-									setupVariant(VARIANT::SCHIP_MODERN);
-									BREAK;
+									supportedPlatforms.push_back({ plat, VARIANT::SCHIP_MODERN });
 								}
 								else if (plat == "superchip1")
 								{
-									setupVariant(VARIANT::SCHIP_LEGACY);
-									BREAK;
-								}
-								else if (plat == "originalChip8")
-								{
-									setupVariant(VARIANT::CHIP8);
-									BREAK;
+									supportedPlatforms.push_back({ plat, VARIANT::SCHIP_LEGACY });
 								}
 								else if (plat == "modernChip8")
 								{
-									setupVariant(VARIANT::MODERN_CHIP8);
-									BREAK;
+									supportedPlatforms.push_back({ plat, VARIANT::MODERN_CHIP8 });
+								}
+								else if (plat == "chip48")
+								{
+									supportedPlatforms.push_back({ plat, VARIANT::CHIP48 });
+								}
+								else if (plat == "chip10")
+								{
+									supportedPlatforms.push_back({ plat, VARIANT::CHIP10 });
+								}
+								else if (plat == "chip8e")
+								{
+									supportedPlatforms.push_back({ plat, VARIANT::CHIP8E });
+								}
+								else if (plat == "twoPageChip8")
+								{
+									supportedPlatforms.push_back({ plat, VARIANT::CHIP8_TPD });
+								}
+								else if (plat == "fourPageChip8")
+								{
+									supportedPlatforms.push_back({ plat, VARIANT::CHIP8_FPD });
+								}
+								else if (plat == "chip8x")
+								{
+									supportedPlatforms.push_back({ plat, VARIANT::CHIP8X });
+								}
+								else if (plat == "originalChip8")
+								{
+									supportedPlatforms.push_back({ plat, VARIANT::CHIP8 });
 								}
 								else
 								{
 									FATAL("Unsupported Chip8 Variant");
+								}
+							}
+
+							if (!supportedPlatforms.empty())
+							{
+								const VARIANT activeVariant = pChip8_quirks->variant;
+								bool matchedActive = false;
+
+								for (size_t i = 0; i < supportedPlatforms.size(); ++i)
+								{
+									if (supportedPlatforms[i].second == activeVariant)
+									{
+										setupVariant(activeVariant);
+										matchedActive = true;
+										BREAK;
+									}
+								}
+
+								if (!matchedActive)
+								{
+									setupVariant(supportedPlatforms[0].second);
 								}
 							}
 
@@ -445,6 +576,67 @@ bool chip8_t::loadRom(std::array<std::string, MAX_NUMBER_ROMS_PER_PLATFORM> rom)
 	pAbsolute_chip8_instance->absolute_chip8_state.aboutRom.isRomLoaded = true;
 #endif // !__RPI_PICO__
 
+	// TPD and FPD: a bare program (no header of its own) is loaded at the start address of the display variant
+	// A TPD file that starts with 1260 carries the 0x200 - 0x25F region itself, so it stays at 0x200 and executes from there
+	uint16_t loadAddress = 0x200;
+
+	if (pChip8_quirks->_quirk_chip8_tpd == YES)
+	{
+		if (!(pChip8_memory->memory[0x200] == 0x12 && pChip8_memory->memory[0x201] == 0x60))
+		{
+			loadAddress = 0x260;
+		}
+	}
+	else if (pChip8_quirks->_quirk_chip8_fpd == YES)
+	{
+		loadAddress = 0x244;
+	}
+	else if (pChip8_quirks->_quirk_chip8x == YES || pChip8_quirks->_quirk_chip8x_tpd == YES || pChip8_quirks->_quirk_chip8x_fpd == YES)
+	{
+		loadAddress = 0x300;
+	}
+
+	if (loadAddress != 0x200)
+	{
+		const uint32_t romSize = pAbsolute_chip8_instance->absolute_chip8_state.aboutRom.romSize;
+
+		if ((loadAddress + romSize) > sizeof(pChip8_memory->memory))
+		{
+			LOG("ROM does not fit when loaded at 0x%04x", loadAddress);
+			pAbsolute_chip8_instance->absolute_chip8_state.aboutRom.isRomLoaded = false;
+			RETURN false;
+		}
+
+		// The ROM was read at 0x200 above (and hashed there), move it up and clear what is left behind
+		memmove(pChip8_memory->memory + loadAddress, pChip8_memory->memory + 0x200, romSize);
+		memset(pChip8_memory->memory + 0x200, 0, loadAddress - 0x200);
+	}
+
+	// Chip8X: every zone starts as white foreground, background starts at the first color
+	if (pChip8_quirks->_quirk_chip8x == YES || pChip8_quirks->_quirk_chip8x_tpd == YES || pChip8_quirks->_quirk_chip8x_fpd == YES)
+	{
+		memset(chip8x_zone_color, 7, sizeof(chip8x_zone_color));
+		chip8x_background = 0;
+	}
+
+	// Execution starts where the ROM was loaded
+	pChip8_registers->pc = loadAddress;
+	pChip8_instance->chip8_state.cpuInstance.opcode = pChip8_memory->memory[pChip8_registers->pc] << 8 | pChip8_memory->memory[pChip8_registers->pc + 1];
+
+	// load font set
+	const uint8_t* chip8_font = (pChip8_quirks->_quirk_chip8 == YES || pChip8_quirks->_quirk_chip8_tpd == YES || pChip8_quirks->_quirk_chip8_fpd == YES || pChip8_quirks->_quirk_chip8e == YES || pChip8_quirks->_quirk_chip10 == YES || pChip8_quirks->_quirk_chip8x == YES || pChip8_quirks->_quirk_chip8x_tpd == YES || pChip8_quirks->_quirk_chip8x_fpd == YES) ? chip8_vip_fontset : chip8_fontset;
+	for (unsigned int ii = 0; ii < sizeof(chip8_fontset); ii++)
+	{
+		pChip8_memory->memory[CHIP8_FONT_BASE + ii] = chip8_font[ii];
+	}
+	if (pChip8_quirks->_quirk_chip48 == NO) // Chip-48 variant expects no big font set in memory, so we only load it if not in Chip-48 mode
+	{
+		for (unsigned int ii = 0; ii < sizeof(schip_fontset); ii++)
+		{
+			pChip8_memory->memory[SCHIP_FONT_BASE + ii] = schip_fontset[ii];
+		}
+	}
+
 	RETURN true;
 }
 
@@ -506,159 +698,131 @@ void chip8_t::setEmulationVolume(float volume)
 void chip8_t::setupVariant(VARIANT ovrd)
 {
 	// Lambda to set the quirks
-	auto setQuirks = [&](bool vf_reset, bool memory, bool display_wait, bool clip, bool shift, bool jump)
+	auto setQuirks = [&](bool vf_reset, bool memory, bool memory1, bool display_wait, bool clip, bool shift, bool jump)
 		{
 			auto& q = pChip8_instance->chip8_state.quirks;
 			q._QUIRK_VF_RESET = vf_reset;
 			q._QUIRK_MEMORY = memory;
+			q._QUIRK_MEMORY1 = memory1;
 			q._QUIRK_DISPLAY_WAIT = display_wait;
 			q._QUIRK_CLIP = clip;
 			q._QUIRK_SHIFT = shift;
 			q._QUIRK_JUMP = jump;
 		};
 
+	// Lambda to read a flag from the config, the current value is the default
+	auto readFlag = [&](const char* key, auto& value)
+		{
+			value = to_bool(pt.get<std::string>(key, value ? "true" : "false"));
+		};
+
 	auto& q = pChip8_instance->chip8_state.quirks;
-	q._QUIRK_VF_RESET = to_bool(pt.get<std::string>("chip8._QUIRK_VF_RESET", q._QUIRK_VF_RESET ? "true" : "false"));
-	q._QUIRK_MEMORY = to_bool(pt.get<std::string>("chip8._QUIRK_MEMORY", q._QUIRK_MEMORY ? "true" : "false"));
-	q._QUIRK_DISPLAY_WAIT = to_bool(pt.get<std::string>("chip8._QUIRK_DISPLAY_WAIT", q._QUIRK_DISPLAY_WAIT ? "true" : "false"));
-	q._QUIRK_CLIP = to_bool(pt.get<std::string>("chip8._QUIRK_CLIP", q._QUIRK_CLIP ? "true" : "false"));
-	q._QUIRK_SHIFT = to_bool(pt.get<std::string>("chip8._QUIRK_SHIFT", q._QUIRK_SHIFT ? "true" : "false"));
-	q._QUIRK_JUMP = to_bool(pt.get<std::string>("chip8._QUIRK_JUMP", q._QUIRK_JUMP ? "true" : "false"));
+
+	// One row per platform: variant, its flag, config key, name, quirks (vf_reset, memory, display_wait, clip, shift, jump) and legacy display
+	// The order is the priority used when the config enables more than one platform flag
+	// To add a platform: add the VARIANT, its flag in the quirks, one row here and one row in VARIANT_CONFIGS
+	struct VariantInfo
+	{
+		VARIANT variant;
+		decltype(&q._quirk_xo_chip) flag;
+		const char* key;
+		const char* name;
+		bool vf_reset;
+		bool memory;
+		bool memory1;
+		bool display_wait;
+		bool clip;
+		bool shift;
+		bool jump;
+		bool legacy_display;
+	};
+
+	const VariantInfo table[] =
+	{
+		{ VARIANT::XO_CHIP,        &q._quirk_xo_chip,        "chip8._xo_chip",        "XO-Chip",          false, false,	true,  false, false, false, false, false },
+		{ VARIANT::SCHIP_MODERN,   &q._quirk_schip_modern,   "chip8._schip_modern",   "SChip (Modern)",   false, false,	false, false, true,  true,  true,  false },
+		{ VARIANT::SCHIP_LEGACY,   &q._quirk_schip_legacy,   "chip8._schip_legacy",   "SChip (Legacy)",   false, false,	false, true,  true,  true,  true,  true  },
+		{ VARIANT::SCHIP_1P0_BETA, &q._quirk_schip_1p0_beta, "chip8._schip_1p0_beta", "SChip (1.0 Beta)", false, true,	false, true,  true,  true,  true,  true  },
+		{ VARIANT::SCHIP_1P0,      &q._quirk_schip_1p0,      "chip8._schip_1p0",      "SChip (1.0)",      false, true,	false, true,  true,  true,  true,  true  },
+		{ VARIANT::MODERN_CHIP8,   &q._quirk_modern_chip8,   "chip8._modern_chip8",   "Modern Chip8",     false, false,	true,  false, true,  false, false, false },
+		{ VARIANT::CHIP48,         &q._quirk_chip48,         "chip8._chip48",         "Chip48",           false, true,	false, true,  true,  true,  true,  false },
+		{ VARIANT::CHIP10,         &q._quirk_chip10,         "chip8._chip10",         "Chip10",           true,  false,	true,  true,  true,  false, false, false },
+		{ VARIANT::CHIP8X_FPD,     &q._quirk_chip8x_fpd,     "chip8._chip8x_fpd",     "Chip8X FPD",       true,  false, true,  true,  true,  false, false, false },
+		{ VARIANT::CHIP8X_TPD,     &q._quirk_chip8x_tpd,     "chip8._chip8x_tpd",     "Chip8X TPD",       true,  false, true,  true,  true,  false, false, false },
+		{ VARIANT::CHIP8X,         &q._quirk_chip8x,         "chip8._chip8x",         "Chip8X",           true,  false, true,  true,  true,  false, false, false },
+		{ VARIANT::CHIP8E,         &q._quirk_chip8e,         "chip8._chip8e",         "Chip8E",           true,  false,	true,  true,  true,  false, false, false },
+		{ VARIANT::CHIP8_FPD,      &q._quirk_chip8_fpd,      "chip8._chip8_fpd",      "Chip8 FPD",        true,  false,	true,  true,  true,  false, false, false },
+		{ VARIANT::CHIP8_TPD,      &q._quirk_chip8_tpd,      "chip8._chip8_tpd",      "Chip8 TPD",        true,  false,	true,  true,  true,  false, false, false },
+		{ VARIANT::CHIP8,          &q._quirk_chip8,          "chip8._chip8",          "Chip8",            true,  false,	true,  true,  true,  false, false, false }
+	};
+
+	const VariantInfo* active = nullptr;
+
+	// Lambda to switch to a platform: only its flag stays enabled, then the variant and the quirks follow
+	auto applyVariant = [&](const VariantInfo& info)
+		{
+			for (const auto& row : table)
+			{
+				*row.flag = (&row == &info) ? YES : NO;
+			}
+
+			q.variant = info.variant;
+			setQuirks(info.vf_reset, info.memory, info.memory1, info.display_wait, info.clip, info.shift, info.jump);
+			active = &info;
+		};
 
 	if (ovrd == VARIANT::UNKNOWN)
 	{
-		// Read chip/platform flags
-		pChip8_quirks->_quirk_modern_chip8 = to_bool(pt.get<std::string>("chip8._modern_chip8", pChip8_quirks->_quirk_modern_chip8 ? "true" : "false"));
-		pChip8_quirks->_quirk_chip8 = to_bool(pt.get<std::string>("chip8._chip8", pChip8_quirks->_quirk_chip8 ? "true" : "false"));
-		pChip8_quirks->_quirk_schip_modern = to_bool(pt.get<std::string>("chip8._schip_modern", pChip8_quirks->_quirk_schip_modern ? "true" : "false"));
-		pChip8_quirks->_quirk_schip_legacy = to_bool(pt.get<std::string>("chip8._schip_legacy", pChip8_quirks->_quirk_schip_legacy ? "true" : "false"));
-		pChip8_quirks->_quirk_xo_chip = to_bool(pt.get<std::string>("chip8._xo_chip", pChip8_quirks->_quirk_xo_chip ? "true" : "false"));
+		readFlag("chip8._QUIRK_VF_RESET", q._QUIRK_VF_RESET);
+		readFlag("chip8._QUIRK_MEMORY", q._QUIRK_MEMORY);
+		readFlag("chip8._QUIRK_MEMORY1", q._QUIRK_MEMORY1);
+		readFlag("chip8._QUIRK_DISPLAY_WAIT", q._QUIRK_DISPLAY_WAIT);
+		readFlag("chip8._QUIRK_CLIP", q._QUIRK_CLIP);
+		readFlag("chip8._QUIRK_SHIFT", q._QUIRK_SHIFT);
+		readFlag("chip8._QUIRK_JUMP", q._QUIRK_JUMP);
 
-		// Determine variant and set quirks
-		if (pChip8_quirks->_quirk_xo_chip)
+		// Read chip/platform flags
+		for (const auto& row : table)
 		{
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_chip8 = NO;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			LOG("XO-Chip Mode");
-			pChip8_quirks->variant = VARIANT::XO_CHIP;
-			setQuirks(false, true, false, false, false, false);
+			readFlag(row.key, *row.flag);
 		}
-		else if (pChip8_quirks->_quirk_schip_modern)
+
+		// Determine variant and set quirks, the first enabled platform in the table wins
+		for (const auto& row : table)
 		{
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_chip8 = NO;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			LOG("SChip (Modern) Mode");
-			pChip8_quirks->variant = VARIANT::SCHIP_MODERN;
-			setQuirks(false, false, false, true, true, true);
+			if (*row.flag)
+			{
+				LOG("%s Mode", row.name);
+				applyVariant(row);
+				BREAK;
+			}
 		}
-		else if (pChip8_quirks->_quirk_schip_legacy)
-		{
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_chip8 = NO;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			LOG("SChip (Legacy) Mode");
-			pChip8_quirks->variant = VARIANT::SCHIP_LEGACY;
-			pChip8_display->res = C8RES::NON_EXTENDED; // legacy display
-			setQuirks(false, false, true, true, true, true);
-		}
-		else if (pChip8_quirks->_quirk_chip8)
-		{
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			LOG("Chip8 Mode");
-			pChip8_quirks->variant = VARIANT::CHIP8;
-			setQuirks(true, true, true, true, false, false);
-		}
-		else if (pChip8_quirks->_quirk_modern_chip8)
-		{
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_chip8 = NO;
-			LOG("Modern Chip8 Mode");
-			pChip8_quirks->variant = VARIANT::MODERN_CHIP8;
-			setQuirks(false, true, false, true, false, false);
-		}
-		else
+
+		if (active == nullptr)
 		{
 			LOG("Custom Mode");
 		}
 	}
 	else
 	{
-		pChip8_quirks->variant = ovrd;
-		switch (pChip8_quirks->variant)
+		for (const auto& row : table)
 		{
-		case VARIANT::XO_CHIP:
-		{
-			LOG("Detected Variant: XO-Chip");
-			pChip8_quirks->_quirk_xo_chip = YES;
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_chip8 = NO;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			setQuirks(false, true, false, false, false, false);
-			BREAK;
+			if (row.variant == ovrd)
+			{
+				LOG("Detected Variant: %s Mode", row.name);
+				applyVariant(row);
+				BREAK;
+			}
 		}
-		case VARIANT::SCHIP_MODERN:
-		{
-			LOG("Detected Variant: SChip (Modern)");
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_modern = YES;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_chip8 = NO;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			setQuirks(false, false, false, true, true, true);
-			BREAK;
-		}
-		case VARIANT::SCHIP_LEGACY:
-		{
-			LOG("Detected Variant: SChip (Legacy)");
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_schip_legacy = YES;
-			pChip8_quirks->_quirk_chip8 = NO;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			pChip8_display->res = C8RES::NON_EXTENDED; // legacy display
-			setQuirks(false, false, true, true, true, true);
-			BREAK;
-		}
-		case VARIANT::CHIP8:
-		{
-			LOG("Detected Variant: Chip8 Mode");
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_chip8 = YES;
-			pChip8_quirks->_quirk_modern_chip8 = NO;
-			setQuirks(true, true, true, true, false, false);
-			BREAK;
-		}
-		case VARIANT::MODERN_CHIP8:
-		{
-			LOG("Detected Variant: Modern Chip8 Mode");
-			pChip8_quirks->_quirk_xo_chip = NO;
-			pChip8_quirks->_quirk_schip_modern = NO;
-			pChip8_quirks->_quirk_schip_legacy = NO;
-			pChip8_quirks->_quirk_chip8 = NO;
-			pChip8_quirks->_quirk_modern_chip8 = YES;
-			setQuirks(false, true, false, true, false, false);
-			BREAK;
-		}
-		default:
+
+		if (active == nullptr)
 		{
 			FATAL("Unsupported Chip8 Variant");
 			RETURN;
 		}
-		}
 	}
+
+	pChip8_display->res = ((active != nullptr) && active->legacy_display) ? C8RES::NON_EXTENDED : C8RES::LORES;
 }
 
 bool chip8_t::initializeEmulator()
@@ -741,18 +905,6 @@ bool chip8_t::initializeEmulator()
 	// next time onwards, processOpcode will take care of the updation
 
 	pChip8_instance->chip8_state.cpuInstance.opcode = pChip8_memory->memory[pChip8_registers->pc] << 8 | pChip8_memory->memory[pChip8_registers->pc + 1];
-
-	// load font set
-
-	for (unsigned int ii = 0; ii < sizeof(chip8_fontset); ii++)
-	{
-		pChip8_memory->memory[CHIP8_FONT_BASE + ii] = chip8_fontset[ii];
-	}
-
-	for (unsigned int ii = 0; ii < sizeof(schip_fontset); ii++)
-	{
-		pChip8_memory->memory[SCHIP_FONT_BASE + ii] = schip_fontset[ii];
-	}
 
 	// check whether to enable the db or not
 
@@ -1140,7 +1292,9 @@ void chip8_t::scrollDisplay(INC32 H, INC32 V)
 		}
 
 		if (bit >= CHIP8_GFX_PLANES)
+		{
 			bit = CHIP8_GFX_PLANES - 1;
+		}
 
 		auto& buffer = pChip8_display->gfx.gfx2D[bit];
 
@@ -1174,13 +1328,16 @@ void chip8_t::scrollDisplay(INC32 H, INC32 V)
 		}
 
 		// --- Vertical shift ---
+		const int top = (rows - 128) / 2;
+		const int bottom = top + 128;
+
 		if (V > 0)
 		{ // up
 			for (int c = 0; c < cols; c++)
 			{
-				for (int r = 0; r < rows; r++)
+				for (int r = top; r < bottom; r++)
 				{
-					if (r + V < rows)
+					if (r + V < bottom)
 						buffer[r][c] = buffer[r + V][c];
 					else
 						buffer[r][c] = CLEAR;
@@ -1192,9 +1349,9 @@ void chip8_t::scrollDisplay(INC32 H, INC32 V)
 			int n = -V;
 			for (int c = 0; c < cols; c++)
 			{
-				for (int r = rows - 1; r >= 0; r--)
+				for (int r = bottom - 1; r >= top; r--)
 				{
-					if (r - n >= 0)
+					if (r - n >= top)
 						buffer[r][c] = buffer[r - n][c];
 					else
 						buffer[r][c] = CLEAR;
@@ -1255,6 +1412,39 @@ void chip8_t::displayCompleteScreen()
 		);
 #endif
 	}
+#ifndef __RPI_PICO__
+	else if (pChip8_quirks->_quirk_chip8x == YES || pChip8_quirks->_quirk_chip8x_tpd == YES || pChip8_quirks->_quirk_chip8x_fpd == YES)
+	{
+		// Chip8X: a lit pixel takes the color of its zone, everything else is the selected background
+		// The geometry has to match the one used by Dxyn
+		const uint32_t scale_x = (pChip8_quirks->_quirk_chip8x == YES) ? 4 : 3;
+		const uint32_t scale_y = (pChip8_quirks->_quirk_chip8x_fpd == YES) ? 1 : ((pChip8_quirks->_quirk_chip8x_tpd == YES) ? 3 : 4);
+		const uint32_t actual_height = (pChip8_quirks->_quirk_chip8x_fpd == YES) ? 128 : ((pChip8_quirks->_quirk_chip8x_tpd == YES) ? 64 : 32);
+		const uint32_t offset_x = TO_UINT32((getScreenWidth() - (64 * scale_x)) / 2);
+		const uint32_t offset_y = TO_UINT32((getScreenHeight() - (actual_height * scale_y)) / 2);
+		const uint32_t background = chip8x_bg_palette[chip8x_background & 3].n;
+
+		for (uint32_t y = 0; y < getScreenHeight(); y++)
+		{
+			for (uint32_t x = 0; x < getScreenWidth(); x++)
+			{
+				uint32_t color = background;
+
+				if (x >= offset_x && y >= offset_y && x < (offset_x + (64 * scale_x)) && y < (offset_y + (actual_height * scale_y)))
+				{
+					if (pChip8_display->gfx.gfx2D[0][y][x] == SET)
+					{
+						const uint32_t lx = (x - offset_x) / scale_x;
+						const uint32_t ly = (y - offset_y) / scale_y;
+						color = chip8x_fg_palette[chip8x_zone_color[ly & 31][lx >> 3] & 7].n;
+					}
+				}
+
+				pChip8_display->imGuiBuffer.imGuiBuffer2D[y][x].n = color;
+			}
+		}
+	}
+#endif
 	else
 	{
 		const uint32_t planeColorLUT[2] = { color1.n, color0.n };
@@ -1454,6 +1644,20 @@ void chip8_t::displayCompleteScreen()
 
 void chip8_t::clearCompleteScreen()
 {
+	// Clear all graphics planes
+	for (uint8_t plane = 0; plane < CHIP8_GFX_PLANES; plane++)
+	{
+		memset(pChip8_display->gfx.gfx1D[plane], RESET, sizeof(pChip8_display->gfx.gfx1D[plane]));
+	}
+
+#ifndef __RPI_PICO__
+	// Clear emulator framebuffer to background color
+	for (uint32_t ii = 0; ii < getScreenWidth() * getScreenHeight(); ii++)
+	{
+		pChip8_display->imGuiBuffer.imGuiBuffer1D[ii].n = color1.n;
+	}
+#endif
+
 #ifdef __RPI_PICO__
 	// For Raspberry Pi Pico, we will use the default framebuffer and render directly to it.
 	// No need for OpenGL setup or texture management.
@@ -1621,28 +1825,37 @@ bool chip8_t::processOpcode()
 
 	pChip8_registers->pc += TWO;
 
-	switch ((pChip8_instance->chip8_state.cpuInstance.opcode & 0xF000))
+	const bool chip8xHandled = executeChip8x();
+
+	switch (chip8xHandled ? 0x10000 : (pChip8_instance->chip8_state.cpuInstance.opcode & 0xF000))
 	{
+	case 0x10000:
+	{
+		BREAK;
+	}
 	case 0x0000:
 	{
-		int scale = (pChip8_display->res == C8RES::LORES) ? 2 : 1; // LORES=2x2 pixels, HIRES=1x1
+		int scale = (pChip8_display->res == C8RES::LORES) ? 4 : 2; // LORES=4x4 pixels, HIRES=2x2
 
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) == 0xC0)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) == 0x0C0)
 		{
 			pChip8_display->scrollV = -(pChip8_instance->chip8_state.cpuInstance.opcode & 0x000F);
 
-			if (pChip8_quirks->_quirk_schip_legacy == YES && pChip8_display->res == C8RES::NON_EXTENDED)
+			if ((pChip8_quirks->_quirk_schip_legacy == YES || pChip8_quirks->_quirk_schip_1p0 == YES || pChip8_quirks->_quirk_schip_1p0_beta == YES) && pChip8_display->res == C8RES::NON_EXTENDED)
 			{
-				// Ideally we would have to divide pChip8_display->scrollV by two here
+				// Ideally we would have to divide pChip8_display->scrollV by four here
 				// But as per https://github.com/janitor-raus/CubeChip/blob/gameboooooy/guides/Legacy%20(Original)%20SuperCHIP%20Display%20Specification.md#extended-mode-off
 				// this was just a side effect of the way doubling worked in DxyN instruction
-				// Also, as per the same above link, S-Chip Legacy LORES also runs in 64 x 128 mode via the doubling method mentioned above
+				// Also, as per the same above link, S-Chip Legacy LORES also runs in 64x128 mode via the doubling method mentioned above
 				// and hence doesnt need separate scaling for offsets
+
+				// Now we still have to divide by 2 because recently to support megachip we moved up to 256x192 from 64x128
+				scale = 2;
 			}
 
 			scrollDisplay(ZERO * scale, pChip8_display->scrollV * scale);
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) == 0xD0)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) == 0x0D0)
 		{
 			if (pChip8_quirks->_quirk_xo_chip == YES)
 			{
@@ -1657,7 +1870,7 @@ bool chip8_t::processOpcode()
 
 			scrollDisplay(ZERO * scale, pChip8_display->scrollV * scale);
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0xE0)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x0E0)
 		{
 			MAP8 pmask = pChip8_display->planes;
 			for (uint8_t bit = 0; pmask; ++bit)
@@ -1668,7 +1881,9 @@ bool chip8_t::processOpcode()
 				}
 
 				if (bit >= CHIP8_GFX_PLANES)
+				{
 					bit = CHIP8_GFX_PLANES - 1;
+				}
 
 				uint32_t scanner = 0;
 				for (uint32_t y = 0; y < getScreenHeight(); y++)
@@ -1682,69 +1897,88 @@ bool chip8_t::processOpcode()
 				pmask &= ~(1 << bit); // clear processed plane
 			}
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0xEE)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x0EE)
 		{
 			pChip8_registers->pc = pChip8_registers->stack[--pChip8_registers->sp];
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0xFB)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x0FB)
 		{
 			pChip8_display->scrollH = FOUR;
-			if (pChip8_quirks->_quirk_schip_legacy == YES && pChip8_display->res == C8RES::NON_EXTENDED)
+			if ((pChip8_quirks->_quirk_schip_legacy == YES || pChip8_quirks->_quirk_schip_1p0 == YES || pChip8_quirks->_quirk_schip_1p0_beta == YES) && pChip8_display->res == C8RES::NON_EXTENDED)
 			{
-				// Ideally we would have to divide pChip8_display->scrollH by two here
+				// Ideally we would have to divide pChip8_display->scrollV by four here
 				// But as per https://github.com/janitor-raus/CubeChip/blob/gameboooooy/guides/Legacy%20(Original)%20SuperCHIP%20Display%20Specification.md#extended-mode-off
 				// this was just a side effect of the way doubling worked in DxyN instruction
-				// Also, as per the same above link, S-Chip Legacy LORES also runs in 64 x 128 mode via the doubling method mentioned above
+				// Also, as per the same above link, S-Chip Legacy LORES also runs in 64x128 mode via the doubling method mentioned above
 				// and hence doesnt need separate scaling for offsets
+
+				// Now we still have to divide by 2 because recently to support megachip we moved up to 256x192 from 64x128
+				scale = 2;
 			}
 			scrollDisplay(pChip8_display->scrollH * scale, ZERO * scale);
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0xFC)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x0FC)
 		{
 			pChip8_display->scrollH = -FOUR;
-			if (pChip8_quirks->_quirk_schip_legacy == YES && pChip8_display->res == C8RES::NON_EXTENDED)
+			if ((pChip8_quirks->_quirk_schip_legacy == YES || pChip8_quirks->_quirk_schip_1p0 == YES || pChip8_quirks->_quirk_schip_1p0_beta == YES) && pChip8_display->res == C8RES::NON_EXTENDED)
 			{
-				// Ideally we would have to divide pChip8_display->scrollH by two here
+				// Ideally we would have to divide pChip8_display->scrollV by four here
 				// But as per https://github.com/janitor-raus/CubeChip/blob/gameboooooy/guides/Legacy%20(Original)%20SuperCHIP%20Display%20Specification.md#extended-mode-off
 				// this was just a side effect of the way doubling worked in DxyN instruction
-				// Also, as per the same above link, S-Chip Legacy LORES also runs in 64 x 128 mode via the doubling method mentioned above
+				// Also, as per the same above link, S-Chip Legacy LORES also runs in 64x128 mode via the doubling method mentioned above
 				// and hence doesnt need separate scaling for offsets
+
+				// Now we still have to divide by 2 because recently to support megachip we moved up to 256x192 from 64x128
+				scale = 2;
 			}
 			scrollDisplay(pChip8_display->scrollH * scale, ZERO * scale);
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0xFD)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x0FD)
 		{
 			FATAL("STOP");
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0xFE)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x0FE)
 		{
 			if ((pChip8_quirks->_quirk_schip_modern == YES || pChip8_quirks->_quirk_xo_chip == YES))
 			{
 				clearDisplayBuffer();
 				pChip8_display->res = C8RES::LORES;
 			}
-			else if (pChip8_quirks->_quirk_schip_legacy == YES)
+			else if (pChip8_quirks->_quirk_schip_legacy == YES || pChip8_quirks->_quirk_schip_1p0 == YES || pChip8_quirks->_quirk_schip_1p0_beta == YES)
 			{
 				pChip8_display->res = C8RES::NON_EXTENDED;	// Disable Extended Mode
 			}
 		}
-		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0xFF)
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x0FF)
 		{
 			if ((pChip8_quirks->_quirk_schip_modern == YES || pChip8_quirks->_quirk_xo_chip == YES))
 			{
 				clearDisplayBuffer();
 				pChip8_display->res = C8RES::HIRES;
 			}
-			else if (pChip8_quirks->_quirk_schip_legacy == YES)
+			else if (pChip8_quirks->_quirk_schip_legacy == YES || pChip8_quirks->_quirk_schip_1p0 == YES || pChip8_quirks->_quirk_schip_1p0_beta == YES)
 			{
 				pChip8_display->res = C8RES::EXTENDED;	// Enable Extended Mode
 			}
+		}		
+		if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0FFF) == 0x230)
+		{
+			clearDisplayBuffer();
 		}
+
 		BREAK;
 	}
 	case 0x1000:
 	{
-		pChip8_registers->pc = pChip8_instance->chip8_state.cpuInstance.opcode & 0x0FFF;
+		if ((pChip8_quirks->_quirk_chip8_tpd == YES || pChip8_quirks->_quirk_chip8_fpd == YES) && pChip8_registers->pc == 0x202 && pChip8_instance->chip8_state.cpuInstance.opcode == 0x1260)
+		{
+			// Refer to !hires_information.txt
+			pChip8_registers->pc = 0x2C0;
+		}
+		else
+		{
+			pChip8_registers->pc = pChip8_instance->chip8_state.cpuInstance.opcode & 0x0FFF;
+		}
 		BREAK;
 	}
 	case 0x2000:
@@ -2027,7 +2261,17 @@ bool chip8_t::processOpcode()
 	}
 	case 0xB000:
 	{
-		if (pChip8_quirks->_QUIRK_JUMP)
+		if (pChip8_quirks->_quirk_chip8e == YES && (pChip8_instance->chip8_state.cpuInstance.opcode & 0xFF00) == 0xBB00)
+		{
+			// Chip8E BBnn: branch backward by nn bytes, relative to the address of this instruction (pc is already advanced)
+			pChip8_registers->pc = (pChip8_registers->pc - 2) - (pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF);
+		}
+		else if (pChip8_quirks->_quirk_chip8e == YES && (pChip8_instance->chip8_state.cpuInstance.opcode & 0xFF00) == 0xBF00)
+		{
+			// Chip8E BFnn: branch forward by nn bytes, relative to the address of this instruction (pc is already advanced)
+			pChip8_registers->pc = (pChip8_registers->pc - 2) + (pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF);
+		}
+		else if (pChip8_quirks->_QUIRK_JUMP)
 		{
 			pChip8_registers->pc = (pChip8_instance->chip8_state.cpuInstance.opcode & 0x0FFF) + pChip8_registers->V[(pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8];
 		}
@@ -2097,7 +2341,7 @@ bool chip8_t::processOpcode()
 			// --- Special case: S-CHIP Legacy only in LORES ---
 			// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1165733850182332542	
 			bool applyDisplayWait = true; // default: wait applies
-			if (pChip8_quirks->_quirk_schip_legacy == YES &&
+			if ((pChip8_quirks->_quirk_schip_legacy == YES || pChip8_quirks->_quirk_schip_1p0 == YES || pChip8_quirks->_quirk_schip_1p0_beta == YES) &&
 				pChip8_display->res != C8RES::NON_EXTENDED)
 			{
 				applyDisplayWait = false; // skip WAIT for NON_EXTENDED
@@ -2115,23 +2359,30 @@ bool chip8_t::processOpcode()
 
 		// Note that physical display buffer size is set to 64 x 128
 
-		if (pChip8_quirks->_quirk_chip8 == YES || pChip8_quirks->_quirk_modern_chip8 == YES)
+		if (pChip8_quirks->_quirk_chip8 == YES || pChip8_quirks->_quirk_chip8_tpd == YES || pChip8_quirks->_quirk_chip8_fpd == YES || pChip8_quirks->_quirk_chip8x == YES || pChip8_quirks->_quirk_chip8x_tpd == YES || pChip8_quirks->_quirk_chip8x_fpd == YES || pChip8_quirks->_quirk_chip8e == YES || pChip8_quirks->_quirk_chip10 == YES || pChip8_quirks->_quirk_chip48 == YES || pChip8_quirks->_quirk_modern_chip8 == YES)
 		{
 			// Chip8 is designed to work only at 32 x 64
 			// All quirks w.r.t Dxyn is supposed to assume the display boundary as 32 x 64
 			// Only the final display needs to be scaled and set in the imGuiBuffer1D/imGuiBuffer2D buffer
 			// One option would be to fill physical display buffer is to scale a 1x1 pixel to 2x2 towards south-east direction
 
+			const bool isTPD = (pChip8_quirks->_quirk_chip8_tpd == YES || pChip8_quirks->_quirk_chip8x_tpd == YES);
+			const bool isFPD = (pChip8_quirks->_quirk_chip8_fpd == YES || pChip8_quirks->_quirk_chip8x_fpd == YES);
+
 			uint8_t xi = 0;
 			uint8_t yi = 0;
 			uint8_t zy = 0;
 			uint8_t zx = 0;
+			uint8_t ry = 0;
 			uint8_t sprite_height_i = 0;
 			const uint8_t sprite_width = 8;
 			uint16_t pixel_i = 0;
-			const uint8_t scale = 2;
-			const uint8_t actual_width = getScreenWidth() / scale;
-			const uint8_t actual_height = getScreenHeight() / scale;
+			const float scale_x = isFPD ? 3.0f : (isTPD ? 3.0f : ((pChip8_quirks->_quirk_chip10 == YES) ? 2.0f : 4.0f));
+			const float scale_y = isFPD ? 1.0f : (isTPD ? 3.0f : ((pChip8_quirks->_quirk_chip10 == YES) ? 3.0f : 4.0f));
+			const uint32_t actual_width = (pChip8_quirks->_quirk_chip10 == YES) ? 128 : 64;
+			const uint32_t offset_x = TO_UINT32((getScreenWidth() - (actual_width * scale_x)) / 2);
+			const uint32_t actual_height = isFPD ? 128 : ((isTPD || pChip8_quirks->_quirk_chip10 == YES) ? 64 : 32);
+			const uint32_t offset_y = TO_UINT32((getScreenHeight() - (actual_height * scale_y)) / 2);
 			const uint8_t x = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
 			const uint8_t y = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) >> 4);
 
@@ -2171,6 +2422,8 @@ bool chip8_t::processOpcode()
 
 				for (uint32_t xx = 0; xx < sprite_width; xx++)																	// loop over width of sprite
 				{
+					ry = zy;
+
 					// Handle horizontal cliping/wrapping
 					if (pChip8_quirks->_QUIRK_CLIP)
 					{
@@ -2178,7 +2431,20 @@ bool chip8_t::processOpcode()
 						// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1071662432352747600
 						if (zx >= actual_width)
 						{
-							BREAK;																								// clip
+							if (pChip8_quirks->_quirk_chip10 == YES)
+							{
+								// Chip10 neither clips nor wraps, the pixels past the right edge continue on the next line
+								zx -= actual_width;
+								ry = zy + 1;
+								if (ry >= actual_height)
+								{
+									BREAK;																						// nothing past the bottom edge
+								}
+							}
+							else
+							{
+								BREAK;																							// clip
+							}
 						}
 					}
 					else
@@ -2192,8 +2458,8 @@ bool chip8_t::processOpcode()
 					// zx and zy from here onwards should always skip odd numbers i.e 0->2->4... AND
 					// for odd number, we just have to put the same color as its previous pixel
 
-					auto sx = zx * scale; // multiply by 2
-					auto sy = zy * scale; // multiply by 2
+					const uint32_t sx = TO_UINT32((zx * scale_x) + offset_x);
+					const uint32_t sy = TO_UINT32((ry * scale_y) + offset_y);
 
 					// Check bit from MSB to LSB
 					if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)														// if bit is set in pixel_i
@@ -2201,14 +2467,10 @@ bool chip8_t::processOpcode()
 						// Chip8 uses XOR logic while displaying pixels
 						if (pChip8_display->gfx.gfx2D[0][sy][sx] == SET)														// was set
 						{
-							for (int dy = 0; dy < scale; dy++)
+							for (int dy = 0; dy < (int)(scale_y); dy++)
 							{
-								for (int dx = 0; dx < scale; dx++)
+								for (int dx = 0; dx < (int)(scale_x); dx++)
 								{
-									// dx=0,dy=0 is actual pixel
-									// dx=0,dy=1 is scaled pixel
-									// dx=1,dy=0 is scaled pixel
-									// dx=1,dy=1 is scaled pixel
 									pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = CLEAR;										// to un-set
 								}
 							}
@@ -2218,14 +2480,10 @@ bool chip8_t::processOpcode()
 						}
 						else																									// was un-set
 						{
-							for (int dy = 0; dy < scale; dy++)
+							for (int dy = 0; dy < (int)(scale_y); dy++)
 							{
-								for (int dx = 0; dx < scale; dx++)
+								for (int dx = 0; dx < (int)(scale_x); dx++)
 								{
-									// dx=0,dy=0 is actual pixel
-									// dx=0,dy=1 is scaled pixel
-									// dx=1,dy=0 is scaled pixel
-									// dx=1,dy=1 is scaled pixel
 									pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = SET;										// to set
 								}
 							}
@@ -2234,7 +2492,7 @@ bool chip8_t::processOpcode()
 				}
 			}
 		}
-		else if (pChip8_quirks->_quirk_schip_legacy == YES)
+		else if (pChip8_quirks->_quirk_schip_legacy == YES || pChip8_quirks->_quirk_schip_1p0 == YES || pChip8_quirks->_quirk_schip_1p0_beta == YES)
 		{
 			// Refer to https://github.com/janitor-raus/CubeChip/blob/gameboooooy/guides/Legacy%20(Original)%20SuperCHIP%20Display%20Specification.md
 			if (pChip8_display->res == C8RES::NON_EXTENDED)
@@ -2260,8 +2518,10 @@ bool chip8_t::processOpcode()
 				// Refer https://github.com/janitor-raus/CubeChip/blob/gameboooooy/guides/Legacy%20(Original)%20SuperCHIP%20Display%20Specification.md#extended-mode-off
 				const uint32_t sprite_width = 32;
 				uint32_t pixel_i = 0;
-				const uint32_t actual_width = getScreenWidth();
-				const uint32_t actual_height = getScreenHeight();
+				const uint32_t scale = 2;
+				const uint32_t actual_width = getScreenWidth() / scale;
+				const uint32_t actual_height = 64;
+				const uint32_t offset_y = (getScreenHeight() - (actual_height * scale)) / 2;
 				const uint32_t x = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
 				const uint32_t y = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) >> 4);
 
@@ -2341,25 +2601,47 @@ bool chip8_t::processOpcode()
 
 						// Step 6
 						// Check bit from MSB to LSB
-						if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)														// if bit is set in pixel_i
+						const uint32_t sx = zx * scale;
+						const uint32_t sy = (zy * scale) + offset_y;
+
+						if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)
 						{
 							// Chip8 uses XOR logic while displaying pixels
-							if (pChip8_display->gfx.gfx2D[0][zy][zx] == SET)														// was set
+							if (pChip8_display->gfx.gfx2D[0][sy][sx] == SET)
 							{
-								pChip8_display->gfx.gfx2D[0][zy][zx] = CLEAR;														// to un-set
+								for (uint32_t dy = 0; dy < scale; dy++)
+								{
+									for (uint32_t dx = 0; dx < scale; dx++)
+									{
+										pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = CLEAR;
+									}
+								}
 
 								// Chip8 indicates collision per sprite, not per sprite row
-								pChip8_registers->V[0xF] = 1;																		// VF set to 1
+								pChip8_registers->V[0xF] = 1;
 							}
-							else																									// was un-set
+							else
 							{
-								pChip8_display->gfx.gfx2D[0][zy][zx] = SET;															// to set
+								for (uint32_t dy = 0; dy < scale; dy++)
+								{
+									for (uint32_t dx = 0; dx < scale; dx++)
+									{
+										pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = SET;
+									}
+								}
 							}
 						}
 
 						// Step 7
 						// Copy to next row...
-						pChip8_display->gfx.gfx2D[0][zy + 1][zx] = pChip8_display->gfx.gfx2D[0][zy][zx];
+						for (uint32_t dy = 0; dy < scale; dy++)
+						{
+							for (uint32_t dx = 0; dx < scale; dx++)
+							{
+								pChip8_display->gfx.gfx2D[0][sy + scale + dy][sx + dx] =
+									pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx];
+							}
+						}
 					}
 				}
 			}
@@ -2375,8 +2657,10 @@ bool chip8_t::processOpcode()
 				uint8_t sprite_height_i = 0;
 				uint8_t sprite_width = 8;
 				uint16_t pixel_i = 0;
-				const uint8_t actual_width = getScreenWidth();
-				const uint8_t actual_height = getScreenHeight();
+				const uint8_t scale = 2;
+				const uint32_t actual_width = getScreenWidth() / scale;
+				const uint32_t actual_height = 64;
+				const uint32_t offset_y = (getScreenHeight() - (actual_height * scale)) / 2;
 				const uint8_t x = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
 				const uint8_t y = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) >> 4);
 				bool schip_16x16 = false;
@@ -2412,9 +2696,12 @@ bool chip8_t::processOpcode()
 						// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1071662432352747600
 						if (zy >= actual_height)
 						{
-							// S-Chip (Legacy) HIRES mode sets VF to the number of sprite rows with collisions plus the number of rows clipped at the bottom border
-							// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1165733850182332542
-							++pChip8_registers->V[0xF];																				// increment VF
+							if (pChip8_quirks->_quirk_schip_legacy == YES)
+							{
+								// S-Chip (Legacy) HIRES mode sets VF to the number of sprite rows with collisions plus the number of rows clipped at the bottom border
+								// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1165733850182332542
+								++pChip8_registers->V[0xF];
+							}																			// increment VF
 
 							continue;																								// clip
 						}
@@ -2459,25 +2746,46 @@ bool chip8_t::processOpcode()
 						}
 
 						// Check bit from MSB to LSB
-						if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)														// if bit is set in pixel_i
+						if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)
 						{
+							const uint32_t sx = zx * scale;
+							const uint32_t sy = (zy * scale) + offset_y;
+
 							// Chip8 uses XOR logic while displaying pixels
-							if (pChip8_display->gfx.gfx2D[0][zy][zx] == SET)														// was set
+							if (pChip8_display->gfx.gfx2D[0][sy][sx] == SET)
 							{
-								pChip8_display->gfx.gfx2D[0][zy][zx] = CLEAR;														// to un-set
+								for (uint32_t dy = 0; dy < scale; dy++)
+								{
+									for (uint32_t dx = 0; dx < scale; dx++)
+									{
+										pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = CLEAR;
+									}
+								}
 
 								if (row_collision_detected == NO)
 								{
-									// S-Chip (Legacy) HIRES mode sets VF to the number of sprite rows with collisions plus the number of rows clipped at the bottom border
-									// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1165733850182332542
-									++pChip8_registers->V[0xF];																		// increment VF
-
-									row_collision_detected = YES;																	// Set the row collision detected flag
+									if (pChip8_quirks->_quirk_schip_legacy == YES)
+									{
+										// S-Chip (Legacy) HIRES mode sets VF to the number of sprite rows with collisions plus the number of rows clipped at the bottom border
+										// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1165733850182332542
+										++pChip8_registers->V[0xF];
+									}
+									else
+									{
+										pChip8_registers->V[0xF] = 1;
+									}
+									row_collision_detected = YES;
 								}
 							}
-							else																									// was un-set
+							else
 							{
-								pChip8_display->gfx.gfx2D[0][zy][zx] = SET;															// to set
+								for (uint32_t dy = 0; dy < scale; dy++)
+								{
+									for (uint32_t dx = 0; dx < scale; dx++)
+									{
+										pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = SET;
+									}
+								}
 							}
 						}
 					}
@@ -2503,9 +2811,10 @@ bool chip8_t::processOpcode()
 				uint8_t sprite_height_i = 0;
 				uint8_t sprite_width = 8;
 				uint16_t pixel_i = 0;
-				const uint8_t scale = 2;
-				const uint8_t actual_width = getScreenWidth() / scale;
-				const uint8_t actual_height = getScreenHeight() / scale;
+				const uint8_t scale = 4;
+				const uint32_t actual_width = 64;
+				const uint32_t actual_height = 32;
+				const uint32_t offset_y = (getScreenHeight() - (actual_height * scale)) / 2;
 				const uint8_t x = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
 				const uint8_t y = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) >> 4);
 				bool schip_16x16 = false;
@@ -2588,8 +2897,8 @@ bool chip8_t::processOpcode()
 						// zx and zy from here onwards should always skip odd numbers i.e 0->2->4... AND
 						// for odd number, we just have to put the same color as its previous pixel
 
-						auto sx = zx * scale; // multiply by 2
-						auto sy = zy * scale; // multiply by 2
+						const uint32_t sx = zx * scale;
+						const uint32_t sy = (zy * scale) + offset_y;
 
 						// Check bit from MSB to LSB
 						if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)														// if bit is set in pixel_i
@@ -2642,8 +2951,10 @@ bool chip8_t::processOpcode()
 				uint8_t sprite_height_i = 0;
 				uint8_t sprite_width = 8;
 				uint16_t pixel_i = 0;
-				const uint8_t actual_width = getScreenWidth();
-				const uint8_t actual_height = getScreenHeight();
+				const uint8_t scale = 2;
+				const uint32_t actual_width = getScreenWidth() / scale;
+				const uint32_t actual_height = 64;
+				const uint32_t offset_y = (getScreenHeight() - (actual_height * scale)) / 2;
 				const uint8_t x = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
 				const uint8_t y = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) >> 4);
 				bool schip_16x16 = false;
@@ -2679,11 +2990,7 @@ bool chip8_t::processOpcode()
 						// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1071662432352747600
 						if (zy >= actual_height)
 						{
-							// S-Chip (Legacy) HIRES mode sets VF to the number of sprite rows with collisions plus the number of rows clipped at the bottom border
-							// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1165733850182332542
-							++pChip8_registers->V[0xF];																				// increment VF
-
-							continue;																								// clip
+							continue;																							// clip
 						}
 					}
 					else
@@ -2726,25 +3033,37 @@ bool chip8_t::processOpcode()
 						}
 
 						// Check bit from MSB to LSB
-						if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)														// if bit is set in pixel_i
+						if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)
 						{
+							const uint32_t sx = zx * scale;
+							const uint32_t sy = (zy * scale) + offset_y;
+
 							// Chip8 uses XOR logic while displaying pixels
-							if (pChip8_display->gfx.gfx2D[0][zy][zx] == SET)														// was set
+							if (pChip8_display->gfx.gfx2D[0][sy][sx] == SET)
 							{
-								pChip8_display->gfx.gfx2D[0][zy][zx] = CLEAR;														// to un-set
+								for (uint32_t dy = 0; dy < scale; dy++)
+								{
+									for (uint32_t dx = 0; dx < scale; dx++)
+									{
+										pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = CLEAR;
+									}
+								}
 
 								if (row_collision_detected == NO)
 								{
-									// S-Chip (Legacy) HIRES mode sets VF to the number of sprite rows with collisions plus the number of rows clipped at the bottom border
-									// Refer to https://discord.com/channels/465585922579103744/465586212804100106/1165733850182332542
-									++pChip8_registers->V[0xF];																		// increment VF
-
-									row_collision_detected = YES;																	// Set the row collision detected flag
+									pChip8_registers->V[0xF] = 1;
+									row_collision_detected = YES;
 								}
 							}
-							else																									// was un-set
+							else
 							{
-								pChip8_display->gfx.gfx2D[0][zy][zx] = SET;															// to un-set
+								for (uint32_t dy = 0; dy < scale; dy++)
+								{
+									for (uint32_t dx = 0; dx < scale; dx++)
+									{
+										pChip8_display->gfx.gfx2D[0][sy + dy][sx + dx] = SET;
+									}
+								}
 							}
 						}
 					}
@@ -2767,9 +3086,10 @@ bool chip8_t::processOpcode()
 				uint8_t sprite_height_i = 0;
 				uint8_t sprite_width = 8;
 				uint16_t pixel_i = 0;
-				const uint8_t scale = 2;
-				const uint8_t actual_width = getScreenWidth() / scale;
-				const uint8_t actual_height = getScreenHeight() / scale;
+				const uint8_t scale = 4;
+				const uint32_t actual_width = getScreenWidth() / scale;
+				const uint32_t actual_height = 32;
+				const uint32_t offset_y = (getScreenHeight() - (actual_height * scale)) / 2;
 				const uint8_t x = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
 				const uint8_t y = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) >> 4);
 				bool schip_16x16 = false;
@@ -2856,13 +3176,13 @@ bool chip8_t::processOpcode()
 							}
 
 							// Note that zx and zy are still in 32 x 64 domain
-							// We need to scale it to 2x2 pixel i.e. (zx,zy) -> (sx,sy)
+							// We need to scale it to 4x4 pixel i.e. (zx,zy) -> (sx,sy)
 							// For this we need to do 2 things
 							// zx and zy from here onwards should always skip odd numbers i.e 0->2->4... AND
 							// for odd number, we just have to put the same color as its previous pixel
 
-							auto sx = zx * scale; // multiply by 2
-							auto sy = zy * scale; // multiply by 2
+							auto sx = zx * scale;
+							auto sy = (zy * scale) + offset_y;
 
 
 							// Check bit from MSB to LSB
@@ -2878,10 +3198,6 @@ bool chip8_t::processOpcode()
 									{
 										for (int dx = 0; dx < scale; dx++)
 										{
-											// dx=0,dy=0 is actual pixel
-											// dx=0,dy=1 is scaled pixel
-											// dx=1,dy=0 is scaled pixel
-											// dx=1,dy=1 is scaled pixel
 											pChip8_display->gfx.gfx2D[bit][sy + dy][sx + dx] = CLEAR;									// to un-set
 										}
 									}
@@ -2895,10 +3211,6 @@ bool chip8_t::processOpcode()
 									{
 										for (int dx = 0; dx < scale; dx++)
 										{
-											// dx=0,dy=0 is actual pixel
-											// dx=0,dy=1 is scaled pixel
-											// dx=1,dy=0 is scaled pixel
-											// dx=1,dy=1 is scaled pixel
 											pChip8_display->gfx.gfx2D[bit][sy + dy][sx + dx] = SET;										// to set
 										}
 									}
@@ -2922,8 +3234,10 @@ bool chip8_t::processOpcode()
 				uint8_t sprite_height_i = 0;
 				uint8_t sprite_width = 8;
 				uint16_t pixel_i = 0;
-				const uint8_t actual_width = getScreenWidth();
-				const uint8_t actual_height = getScreenHeight();
+				const uint8_t scale = 2;
+				const uint32_t actual_width = getScreenWidth() / scale;  // 128
+				const uint32_t actual_height = 64;
+				const uint32_t offset_y = (getScreenHeight() - (actual_height * scale)) / 2; // 32
 				const uint8_t x = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
 				const uint8_t y = ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00F0) >> 4);
 				bool schip_16x16 = false;
@@ -3010,21 +3324,38 @@ bool chip8_t::processOpcode()
 							}
 
 							// Check bit from MSB to LSB
-							if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)													// if bit is set in pixel_i
+							if ((pixel_i & (1 << (sprite_width - 1 - xx))) != 0)
 							{
 								if (bit >= CHIP8_GFX_PLANES)
+								{
 									bit = CHIP8_GFX_PLANES - 1;
+								}
+
+								auto sx = zx * scale;
+								auto sy = (zy * scale) + offset_y; // offset_y is added to center the display
 
 								// Chip8 uses XOR logic while displaying pixels
-								if (pChip8_display->gfx.gfx2D[bit][zy][zx] == SET)													// was set
+								if (pChip8_display->gfx.gfx2D[bit][sy][sx] == SET)
 								{
-									pChip8_display->gfx.gfx2D[bit][zy][zx] = CLEAR;													// to un-set
+									for (int dy = 0; dy < scale; dy++)
+									{
+										for (int dx = 0; dx < scale; dx++)
+										{
+											pChip8_display->gfx.gfx2D[bit][sy + dy][sx + dx] = CLEAR;
+										}
+									}
 
-									pChip8_registers->V[0xF] = 1;																	// set VF
+									pChip8_registers->V[0xF] = 1;
 								}
-								else																								// was un-set
+								else
 								{
-									pChip8_display->gfx.gfx2D[bit][zy][zx] = SET;													// to set
+									for (int dy = 0; dy < scale; dy++)
+									{
+										for (int dx = 0; dx < scale; dx++)
+										{
+											pChip8_display->gfx.gfx2D[bit][sy + dy][sx + dx] = SET;
+										}
+									}
 								}
 							}
 						}
@@ -3131,7 +3462,14 @@ bool chip8_t::processOpcode()
 			// 2) * 5 is because, in "chip8_fontset", each hex number is 5 bytes long, so to point to first index of the hex number, we multiply by 5
 			auto x = (pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8;
 			auto num = pChip8_registers->V[x] & 0x0F;
-			pChip8_registers->I = CHIP8_FONT_BASE + (num * 5);
+			if (pChip8_quirks->_quirk_schip_1p0_beta == YES)
+			{
+				pChip8_registers->I = SCHIP_FONT_BASE + (num * 10);
+			}
+			else
+			{
+				pChip8_registers->I = CHIP8_FONT_BASE + (num * 5);
+			}
 		}
 		else if ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x00FF) == 0x30)
 		{
@@ -3161,6 +3499,10 @@ bool chip8_t::processOpcode()
 			}
 			if (pChip8_quirks->_QUIRK_MEMORY)
 			{
+				pChip8_registers->I += ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
+			}
+			else if (pChip8_quirks->_QUIRK_MEMORY1)
+			{
 				pChip8_registers->I += ii;
 			}
 		}
@@ -3174,6 +3516,10 @@ bool chip8_t::processOpcode()
 			}
 			if (pChip8_quirks->_QUIRK_MEMORY)
 			{
+				pChip8_registers->I += ((pChip8_instance->chip8_state.cpuInstance.opcode & 0x0F00) >> 8);
+			}
+			else if (pChip8_quirks->_QUIRK_MEMORY1)
+			{
 				pChip8_registers->I += ii;
 			}
 		}
@@ -3181,6 +3527,8 @@ bool chip8_t::processOpcode()
 		{
 			FLAG isNotChip8 = (pChip8_quirks->_quirk_schip_modern
 				|| pChip8_quirks->_quirk_schip_legacy
+				|| pChip8_quirks->_quirk_schip_1p0
+				|| pChip8_quirks->_quirk_schip_1p0_beta
 				|| pChip8_quirks->_quirk_xo_chip);
 
 			if (isNotChip8)
@@ -3196,6 +3544,8 @@ bool chip8_t::processOpcode()
 		{
 			FLAG isNotChip8 = (pChip8_quirks->_quirk_schip_modern
 				|| pChip8_quirks->_quirk_schip_legacy
+				|| pChip8_quirks->_quirk_schip_1p0
+				|| pChip8_quirks->_quirk_schip_1p0_beta
 				|| pChip8_quirks->_quirk_xo_chip);
 
 			if (isNotChip8)
