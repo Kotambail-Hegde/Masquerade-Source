@@ -2278,7 +2278,7 @@ public:
 #ifdef __EMSCRIPTEN__
 	char const* bootromfilters = ".bin,.BIN";
     char const* golfilters = ".gol,.GOL";
-    char const* chip8filters = ".ch8,.CH8,.c8,.C8,.sc8,.SC8,.xo8,.XO8";
+    char const* chip8filters = ".ch8,.CH8,.c8,.C8,.c48,.C48,.sc8,.SC8,.xo8,.XO8";
     char const* spaceInvadersFilter = ".e,.f,.g,.h,.zip";
     char const* pacmanFilter = ".1m,.3m,.4a,.5e,.5f,.6e,.6f,.6h,.6j,.7f,.zip";
     char const* nesFilter = ".nes,.NES";
@@ -2286,26 +2286,26 @@ public:
     char const* gbaFilter = ".gba,.GBA";
 
 #elif defined(__ANDROID__)
-	SDL_DialogFileFilter bootromfilters[1]        = { { "Boot ROM",                         "bin,BIN"                        } };
-	SDL_DialogFileFilter golfilters[1]            = { { "Game Of Life States",              "gol,GOL"                        } };
-	SDL_DialogFileFilter chip8filters[1]          = { { "Chip8/S-Chip/XO-Chip ROMs",        "ch8,CH8,c8,C8,sc8,SC8,xo8,XO8"  } };
-	SDL_DialogFileFilter spaceInvadersFilter[1]   = { { "SpaceInvaders ROMs",               "e,f,g,h,zip,ZIP"                } };
-	SDL_DialogFileFilter spaceInvadersAudioFilter[1] = { { "SpaceInvaders Audio",           "wav,WAV"                        } };
-	SDL_DialogFileFilter pacmanFilter[1]          = { { "Pacman/MsPacman ROMs",             "1m,3m,4a,5e,5f,6e,6f,6h,6j,7f,zip" } };
-	SDL_DialogFileFilter nesFilter[1]             = { { "NES ROMs",                         "nes,NES"                        } };
-	SDL_DialogFileFilter gbGbcFilter[1]           = { { "GB/GBC ROMs",                      "gb,gbc,GB,GBC"                  } };
-	SDL_DialogFileFilter gbaFilter[1]             = { { "GBA ROMs",                         "gba,GBA"                        } };
+	SDL_DialogFileFilter bootromfilters[1]        = { { "Boot ROM",															"bin,BIN"                        } };
+	SDL_DialogFileFilter golfilters[1]            = { { "Game Of Life States",												"gol,GOL"                        } };
+	SDL_DialogFileFilter chip8filters[1]          = { { "Chip8 Family",														"ch8,CH8,c8,C8,c48,C48,sc8,SC8,xo8,XO8"  } };
+	SDL_DialogFileFilter spaceInvadersFilter[1]   = { { "SpaceInvaders ROMs",												"e,f,g,h,zip,ZIP"                } };
+	SDL_DialogFileFilter spaceInvadersAudioFilter[1] = { { "SpaceInvaders Audio",											"wav,WAV"                        } };
+	SDL_DialogFileFilter pacmanFilter[1]          = { { "Pacman/MsPacman ROMs",												"1m,3m,4a,5e,5f,6e,6f,6h,6j,7f,zip" } };
+	SDL_DialogFileFilter nesFilter[1]             = { { "NES ROMs",															"nes,NES"                        } };
+	SDL_DialogFileFilter gbGbcFilter[1]           = { { "GB/GBC ROMs",														"gb,gbc,GB,GBC"                  } };
+	SDL_DialogFileFilter gbaFilter[1]             = { { "GBA ROMs",															"gba,GBA"                        } };
 
 #elif !defined(__RPI_PICO__) // native desktop (NFD)
-	nfdu8filteritem_t bootromfilters[1]       = { { "Boot ROM",                               "bin,BIN"                        } };
-    nfdu8filteritem_t golfilters[1]           = { { "Game Of Life States",                    "gol,GOL"                        } };
-    nfdu8filteritem_t chip8filters[1]         = { { "Chip8/S-Chip/XO-Chip/Modern-Chip8 ROMs", "ch8,CH8,c8,C8,sc8,SC8,xo8,XO8" } };
-    nfdu8filteritem_t spaceInvadersFilter[1]  = { { "SpaceInvaders ROMs",                     "e,f,g,h"                        } };
-    nfdu8filteritem_t spaceInvadersAudioFilter[1] = { { "SpaceInvaders Audio",                "wav,WAV"                        } };
-    nfdu8filteritem_t pacmanFilter[1]         = { { "Pacman/MsPacman ROMs",                   "1m,3m,4a,5e,5f,6e,6f,6h,6j,7f" } };
-    nfdu8filteritem_t nesFilter[1]            = { { "NES ROMs",                               "nes,NES"                        } };
-    nfdu8filteritem_t gbGbcFilter[1]          = { { "GB/GBC ROMs",                            "gb,gbc,GB,GBC"                  } };
-    nfdu8filteritem_t gbaFilter[1]            = { { "GBA ROMs",                               "gba,GBA"                        } };
+	nfdu8filteritem_t bootromfilters[1]       = { { "Boot ROM",																"bin,BIN"                        } };
+    nfdu8filteritem_t golfilters[1]           = { { "Game Of Life States",													"gol,GOL"                        } };
+    nfdu8filteritem_t chip8filters[1]         = { { "Chip8 Family",															"ch8,CH8,c8,C8,c48,C48,sc8,SC8,xo8,XO8" } };
+    nfdu8filteritem_t spaceInvadersFilter[1]  = { { "SpaceInvaders ROMs",													"e,f,g,h"                        } };
+    nfdu8filteritem_t spaceInvadersAudioFilter[1] = { { "SpaceInvaders Audio",												"wav,WAV"                        } };
+    nfdu8filteritem_t pacmanFilter[1]         = { { "Pacman/MsPacman ROMs",													"1m,3m,4a,5e,5f,6e,6f,6h,6j,7f" } };
+    nfdu8filteritem_t nesFilter[1]            = { { "NES ROMs",																"nes,NES"                        } };
+    nfdu8filteritem_t gbGbcFilter[1]          = { { "GB/GBC ROMs",															"gb,gbc,GB,GBC"                  } };
+    nfdu8filteritem_t gbaFilter[1]            = { { "GBA ROMs",																"gba,GBA"                        } };
 #endif // ROM filter declarations
 
 private:
@@ -4486,26 +4486,48 @@ public:
 											ImGui::EndMenu();
 										}
 										IMGUI_SEPARATOR_SKIP_ANDROID;
-										if (ImGui::BeginMenu("Open Chip-8/S-Chip/XO-Chip/Modern-Chip8##OpenChip-8/S-Chip/XO-Chip/Modern-Chip8", MASQ_ENABLE_CHIP8))
+										if (ImGui::BeginMenu("Open Chip-8 Family##OpenChip-8 Family", MASQ_ENABLE_CHIP8))
 										{
 											auto menuOption = [&](const char* label, const char* key)
 												{
 													FLAG isTicked = to_bool(config.get<std::string>(key, "false")) == YES;
 													if (ImGui::MenuItem(label, nullptr, isTicked))
 													{
-														config.put("chip8._chip8", CLEAR); config.put("chip8._schip_modern", CLEAR);
-														config.put("chip8._schip_legacy", CLEAR); config.put("chip8._xo_chip", CLEAR);
-														config.put("chip8._modern_chip8", CLEAR);
+														config.put("chip8._chip8", CLEAR); 		
+														config.put("chip8._chip8_tpd", CLEAR); 		
+														config.put("chip8._chip8_fpd", CLEAR); 		
+														config.put("chip8._chip8x", CLEAR);
+														config.put("chip8._chip8x_tpd", CLEAR);
+														config.put("chip8._chip8x_fpd", CLEAR);
+														config.put("chip8._chip8e", CLEAR);
+														config.put("chip8._chip10", CLEAR);
+														config.put("chip8._chip48", CLEAR);
+														config.put("chip8._modern_chip8", CLEAR); 
+														config.put("chip8._schip_1p0", CLEAR); 
+														config.put("chip8._schip_1p0_beta", CLEAR);
+														config.put("chip8._schip_legacy", CLEAR);
+														config.put("chip8._schip_modern", CLEAR);
+														config.put("chip8._xo_chip", CLEAR);
 														config.put(key, YES);
 														boost::property_tree::ini_parser::write_ini(_CONFIG_LOCATION, config);
 														romSelect(ROM::CHIP8);
 													}
 												};
-											menuOption("Open Chip-8", "chip8._chip8");
-											menuOption("Open S-Chip (Modern)", "chip8._schip_modern");
-											menuOption("Open S-Chip (Legacy)", "chip8._schip_legacy");
-											menuOption("Open XO-Chip", "chip8._xo_chip");
+											menuOption("Open Chip8", "chip8._chip8");
+											menuOption("Open Chip8 TPD", "chip8._chip8_tpd");
+											menuOption("Open Chip8 FPD", "chip8._chip8_fpd");
+											menuOption("Open Chip8E", "chip8._chip8e");
+											menuOption("Open Chip8X", "chip8._chip8x");
+											menuOption("Open Chip8X TPD", "chip8._chip8x_tpd");
+											menuOption("Open Chip8X FPD", "chip8._chip8x_fpd");
+											menuOption("Open Chip10", "chip8._chip10");
+											menuOption("Open Chip48", "chip8._chip48");
 											menuOption("Open Modern-Chip8", "chip8._modern_chip8");
+											menuOption("Open S-Chip (1.0)", "chip8._schip_1p0");
+											menuOption("Open S-Chip (1.0 Beta)", "chip8._schip_1p0_beta");
+											menuOption("Open S-Chip (Legacy)", "chip8._schip_legacy");
+											menuOption("Open S-Chip (Modern)", "chip8._schip_modern");
+											menuOption("Open XO-Chip", "chip8._xo_chip");
 											ImGui::EndMenu();
 										}
 										IMGUI_SEPARATOR_SKIP_ANDROID;
@@ -6800,7 +6822,7 @@ inline EMULATION_ID getPlatformFromPath(const std::string& path)
 	// ---- lookup ----
 
 	// CHIP8
-	if (ieq(ext, ".ch8") || ieq(ext, ".c8") || ieq(ext, ".sc8") || ieq(ext, ".xo8"))
+	if (ieq(ext, ".ch8") || ieq(ext, ".c8") || ieq(ext, ".c48") || ieq(ext, ".sc8") || ieq(ext, ".xo8"))
 		RETURN EMULATION_ID::CHIP8_ID;
 
 	// GAME OF LIFE
